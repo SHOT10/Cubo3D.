@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cubo 3D Interactivo con Sliders</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #1a1a1a;
+            font-family: 'Inter', sans-serif;
+            color: #e0e0e0;
+        }
+        canvas {
+            background-color: #2c2c2c;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+        }
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background-color: rgba(0,0,0,0.6);
+            padding: 20px;
+            border-radius: 8px;
+            width: 250px;
+        }
+        .controls h2 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-size: 1.1em;
+            text-align: center;
+            border-bottom: 1px solid #555;
+            padding-bottom: 10px;
+        }
+        .control-group {
+            margin-bottom: 10px;
+        }
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 0.9em;
+        }
+        input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+    <div class="controls">
+        <h2>Controles</h2>
+        <div class="control-group">
+            <label for="scale-slider">Escala</label>
+            <input type="range" id="scale-slider" min="25" max="200" value="75">
+        </div>
+        <div class="control-group">
+            <label for="rotation-y-slider">Rotación Y</label>
+            <input type="range" id="rotation-y-slider" min="-3.14" max="3.14" value="0.5" step="0.01">
+        </div>
+        <div class="control-group">
+            <label for="translate-x-slider">Traslación X</label>
+            <input type="range" id="translate-x-slider" min="-200" max="200" value="0">
+        </div>
+        <div class="control-group">
+            <label for="translate-y-slider">Traslación Y</label>
+            <input type="range" id="translate-y-slider" min="-200" max="200" value="0">
+        </div>
+         <div class="control-group">
+            <label for="translate-z-slider">Traslación Z (Profundidad)</label>
+            <input type="range" id="translate-z-slider" min="0" max="500" value="0">
+        </div>
+    </div>
+
+    <canvas id="myCanvas" width="800" height="600"></canvas>
+
+    <script>
+        // --- CONFIGURACIÓN INICIAL ---
+        const canvas = document.getElementById('myCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- REFERENCIA A LOS CONTROLES (SLIDERS) ---
+        const scaleSlider = document.getElementById('scale-slider');
+        const rotationYSlider = document.getElementById('rotation-y-slider');
+        const translateXSlider = document.getElementById('translate-x-slider');
+        const translateYSlider = document.getElementById('translate-y-slider');
+        const translateZSlider = document.getElementById('translate-z-slider');
+
+        // --- DEFINICIÓN DEL CUBO 3D ---
+        // Se definen los 8 vértices (puntos) del cubo en un espacio 3D.
+        const vertices = [
+            { x: -1, y: -1, z: -1 }, { x: 1, y: -1, z: -1 },
+            { x: 1, y: 1, z: -1 }, { x: -1, y: 1, z: -1 },
+            { x: -1, y: -1, z: 1 }, { x: 1, y: -1, z: 1 },
+            { x: 1, y: 1, z: 1 }, { x: -1, y: 1, z: 1 }
+        ];
+        // Se definen las 12 aristas (líneas) que conectan los vértices.
+        const edges = [
+            [0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6],
+            [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]
+        ];
+
+        // --- PARÁMETROS DE LA CÁMARA Y PROYECCIÓN ---
+        const fov = 300; // Campo de visión (Field of View). Afecta la intensidad de la perspectiva.
+        const baseDistance = 400; // Distancia base de la cámara al objeto.
+
+        // --- FUNCIONES DE TRANSFORMACIÓN MATEMÁTICA ---
+
+        // Rota un conjunto de puntos alrededor del eje Y.
+        function rotateY(points, angle) {
+            return points.map(p => {
+                const cos = Math.cos(angle);
+                const sin = Math.sin(angle);
+                const newX = p.x * cos - p.z * sin;
+                const newZ = p.x * sin + p.z * cos;
+                return { x: newX, y: p.y, z: newZ };
+            });
+        }
+
+        // Escala un conjunto de puntos de manera uniforme.
+        function scale(points, factor) {
+            return points.map(p => ({
+                x: p.x * factor,
+                y: p.y * factor,
+                z: p.z * factor
+            }));
+        }
+
+        // Traslada (mueve) un conjunto de puntos en el espacio.
+        function translate(points, dx, dy, dz) {
+            return points.map(p => ({
+                x: p.x + dx,
+                y: p.y + dy,
+                z: p.z + dz
+            }));
+        }
+
+        // --- BUCLE PRINCIPAL DE DIBUJADO ---
+        function draw() {
+            // 1. Limpiar el canvas para el nuevo fotograma.
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Obtener los valores actuales de los sliders.
+            const scaleValue = parseFloat(scaleSlider.value);
+            const angleY = parseFloat(rotationYSlider.value);
+            const translateX = parseFloat(translateXSlider.value);
+            const translateY = parseFloat(translateYSlider.value);
+            const translateZ = parseFloat(translateZSlider.value);
+
+            // 3. Aplicar transformaciones en el orden correcto: Escala -> Rotación -> Traslación
+            let transformedVertices = scale(vertices, scaleValue);
+            transformedVertices = rotateY(transformedVertices, angleY);
+            transformedVertices = translate(transformedVertices, translateX, translateY, translateZ);
+
+            // 4. Proyectar los vértices 3D a un plano 2D.
+            const projectedPoints = transformedVertices.map(point => {
+                // La distancia total es la base menos la coordenada Z del punto.
+                // Esto crea el efecto de perspectiva.
+                const totalDistance = baseDistance - point.z;
+                const perspectiveFactor = fov / totalDistance;
+                return {
+                    x: point.x * perspectiveFactor + canvas.width / 2,
+                    y: point.y * perspectiveFactor + canvas.height / 2
+                };
+            });
+            
+            // 5. Dibujar las aristas del cubo.
+            ctx.beginPath();
+            ctx.strokeStyle = '#FFFFFF'; // Color blanco para todas las líneas.
+            ctx.lineWidth = 2;
+
+            edges.forEach(edge => {
+                const startPoint = projectedPoints[edge[0]];
+                const endPoint = projectedPoints[edge[1]];
+                ctx.moveTo(startPoint.x, startPoint.y);
+                ctx.lineTo(endPoint.x, endPoint.y);
+            });
+            ctx.stroke();
+
+            // 6. Pedir al navegador que vuelva a ejecutar esta función para el siguiente fotograma.
+            // Esto crea un bucle de animación continuo que responde a los cambios de los sliders.
+            requestAnimationFrame(draw);
+        }
+
+        // Iniciar el bucle de dibujado por primera vez.
+        draw();
+    </script>
+</body>
+</html>
